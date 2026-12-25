@@ -50,9 +50,16 @@ CITY_MAP: Dict[str, str] = {
 CANONICAL_CITIES = ["Bengaluru", "Mumbai", "Gurugram", "Hyderabad"]
 
 
-def load_cost_assumptions() -> dict:
-    """Load cost_sheet.json directly from data/raw without hardcoding."""
-    cost_path = DATA_RAW_DIR / "cost_sheet.json"
+def load_cost_assumptions(raw_dir: Path | None = None) -> dict:
+    """Load cost_sheet.json directly from data/raw using pathlib (CWD-independent)."""
+    base = Path(raw_dir).resolve() if raw_dir is not None else DATA_RAW_DIR.resolve()
+    cost_path = base / "cost_sheet.json"
+    if not cost_path.is_file():
+        raise FileNotFoundError(
+            f"Missing required configuration file: '{cost_path.name}'. "
+            f"Expected at: {cost_path}. "
+            "Place cost_sheet.json inside data/raw/."
+        )
     with cost_path.open("r", encoding="utf-8") as f:
         return json.load(f)
 
