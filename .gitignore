@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Environment variables / secrets
+.env
+*.key
+secrets.toml
+.streamlit/secrets.toml
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Large generated cache/data (raw competition data excluded if restricted)
+data/raw/*.csv
+data/processed/*.parquet
+data/processed/*.duckdb
+outputs/cleaned_data/*.csv
+outputs/cleaned_data/*.parquet
+
+# Keep README and cost assumptions visible
+!data/raw/cost_sheet.json
+!data/raw/cost_rider_by_hour.csv
+!data/raw/README.md
+!data/raw/questions.md

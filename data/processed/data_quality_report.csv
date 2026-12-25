@@ -1,0 +1,12 @@
+﻿issue,raw_count,rows_affected,cleaning_action,final_count,status
+Duplicate order rows (normalized order_id),3702,3702,"Converted UTC→IST & normalized city first, then removed 3,702 duplicate order_id rows (1,133 exact raw + 2,569 hidden by source_system/city spelling)",0,FIXED
+Mixed UTC & IST timestamps (legacy_pos),102224,102224,"Identified via source_system='legacy_pos' & ISO 'Z' suffix; converted UTC→IST (+05:30). 17,710 UTC rows changed Night/Day bucket after conversion",0,FIXED
+Inconsistent city spellings / casing / whitespace,13,102359,"Mapped 13 raw variants (Bangalore/BLR/bengaluru, Bombay/mumbai, Gurgaon/gurugram, Hyd/hyderabad) to 4 canonical cities",0,FIXED
+"Test / QA orders (is_test=True, C_TEST_QA)",917,900,Excluded 900 unique test orders (917 raw incl. 17 duplicate test rows) from business metrics,0,FIXED
+"Negative refund rows (status=REFUNDED, -R suffix)",10128,10005,"Separated 10,005 unique refund rows (avg +6.0h lag vs original order), linked to original DELIVERED order_id; kept separate to prevent double counting",0,FIXED
+Cancelled orders (status=CANCELLED),8793,8661,"Excluded 8,661 unique non-test cancelled orders from delivered metrics; preserved in cancelled_clean table for funnel audit",0,FIXED
+Missing delivered_minutes,18921,18921,Verified all missing delivered_minutes occur strictly on CANCELLED/REFUNDED rows,0,FIXED
+Missing promo_code,280899,280899,Expected nulls (no promo applied); retained raw NULL and created promo_code_clean='NONE',0,VERIFIED
+Broken foreign keys (customers/stores/riders/experiment),917,0,C_TEST_QA rows removed with test orders; verified 100% FK integrity on non-test orders,0,FIXED
+Order city vs Store city mismatch,0,0,Cross-checked normalized order city against stores.csv canonical city,0,VERIFIED
+Invalid numeric values on delivered orders,0,0,"Checked GMV>0, discount<=GMV, delivered_minutes>0 across all delivered orders",0,VERIFIED

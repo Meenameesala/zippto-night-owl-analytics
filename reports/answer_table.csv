@@ -1,0 +1,158 @@
+﻿question_number,business_question,sql_query,answer,business_interpretation
+Q1,How many delivered orders are there after cleaning (all 16 weeks)?,"SELECT
+    COUNT(*) AS total_delivered_orders
+FROM orders_delivered;","316,981 delivered orders","Across all 16 weeks (3 Aug – 22 Nov 2026 IST), 316,981 unique non-test orders were delivered after removing duplicates, QA test orders, cancelled orders, and separating negative refund rows."
+Q2,What is the net GMV (GMV minus refunds) by city since launch? Rank the cities.,"SELECT
+    ROW_NUMBER() OVER (ORDER BY SUM(net_gmv) DESC) AS rank,
+    city,
+    COUNT(*) AS delivered_orders,
+    ROUND(SUM(gmv), 2) AS gross_gmv,
+    ROUND(SUM(refund_gmv), 2) AS refunded_gmv,
+    ROUND(SUM(net_gmv), 2) AS net_gmv
+FROM orders_delivered
+WHERE since_launch = TRUE
+GROUP BY city
+ORDER BY net_gmv DESC;","#1 Bengaluru: ₹32,123,771.74 | #2 Mumbai: ₹29,164,027.49 | #3 Gurugram: ₹17,017,372.66 | #4 Hyderabad: ₹16,815,852.52",Bengaluru leads net GMV post-launch followed by Mumbai; Bengaluru and Mumbai together generate the majority of Zippto's top-line value.
+Q3,What share of orders since launch are night orders (%)?,"SELECT
+    COUNT(*) AS total_orders,
+    SUM(CASE WHEN is_night THEN 1 ELSE 0 END) AS night_orders,
+    ROUND(100.0 * SUM(CASE WHEN is_night THEN 1 ELSE 0 END) / COUNT(*), 4) AS night_order_share_pct
+FROM orders_delivered
+WHERE since_launch = TRUE;","16.89% (29,343 of 173,726 orders)",Late-night (00:00–04:00 IST) accounts for 16.89% of post-launch delivered volume — a meaningful but sub-scale slice relative to fixed dark-store and night rider costs.
+Q4,What is the average order value (GMV) of night orders and of day orders since launch?,"SELECT
+    day_part,
+    COUNT(*) AS orders,
+    ROUND(AVG(gmv), 2) AS aov,
+    ROUND(AVG(net_gmv), 2) AS net_aov
+FROM orders_delivered
+WHERE since_launch = TRUE
+GROUP BY day_part
+ORDER BY day_part DESC;",Night: ₹475.08 | Day: ₹575.30,"Night baskets are ₹100.22 smaller than Day baskets (-17.4% vs Day), compressing merchandise gross profit per order."
+Q5,What is the on-time % (delivered within promised minutes) for night and day since launch?,"SELECT
+    day_part,
+    COUNT(*) AS orders,
+    SUM(CASE WHEN delivered_minutes <= promised_minutes THEN 1 ELSE 0 END) AS on_time_orders,
+    ROUND(100.0 * AVG(CASE WHEN delivered_minutes <= promised_minutes THEN 1.0 ELSE 0.0 END), 4) AS on_time_pct
+FROM orders_delivered
+WHERE since_launch = TRUE
+GROUP BY day_part
+ORDER BY day_part DESC;",Night: 80.31% | Day: 66.58%,Night achieves 80.31% SLA compliance vs 66.58% for Day (partly supported by a 15-min promised SLA at night vs 10-min during the day).
+Q6,What is the contribution margin per order for night and day since launch (incl. store-nights with zero orders)?,"WITH store_night_total AS (
+    SELECT
+        SUM(store_night_cost) AS total_fixed_store_cost,
+        SUM(CASE WHEN is_zero_order_night THEN store_night_cost ELSE 0 END) AS zero_order_store_cost
+    FROM store_nights
+),
+agg AS (
+    SELECT
+        day_part,
+        COUNT(*) AS orders,
+        SUM(net_revenue) AS net_revenue,
+        SUM(net_revenue_pre_refund) AS net_revenue_pre_refund,
+        SUM(rider_cost) AS rider_cost,
+        SUM(packaging_cost) AS packaging_cost,
+        SUM(store_night_cost) AS allocated_store_cost
+    FROM orders_delivered
+    WHERE since_launch = TRUE
+    GROUP BY day_part
+)
+SELECT
+    a.day_part,
+    a.orders,
+    ROUND(a.net_revenue, 2) AS net_revenue,
+    ROUND(a.rider_cost + a.packaging_cost + a.allocated_store_cost +
+        CASE WHEN a.day_part = 'Night' THEN s.zero_order_store_cost ELSE 0 END, 2) AS total_cost,
+    ROUND((a.net_revenue - (a.rider_cost + a.packaging_cost + a.allocated_store_cost +
+        CASE WHEN a.day_part = 'Night' THEN s.zero_order_store_cost ELSE 0 END)), 2) AS total_contribution,
+    ROUND((a.net_revenue - (a.rider_cost + a.packaging_cost + a.allocated_store_cost +
+        CASE WHEN a.day_part = 'Night' THEN s.zero_order_store_cost ELSE 0 END)) / a.orders, 4) AS cm_per_order,
+    ROUND((a.net_revenue_pre_refund - (a.rider_cost + a.packaging_cost + a.allocated_store_cost +
+        CASE WHEN a.day_part = 'Night' THEN s.zero_order_store_cost ELSE 0 END)) / a.orders, 4) AS cm_per_order_pre_refund
+FROM agg a
+CROSS JOIN store_night_total s
+ORDER BY a.day_part DESC;",Night: ₹-24.36/order | Day: ₹94.88/order (pre-refund CM: Night ₹-21.52 | Day ₹97.17),"Night orders are deeply loss-making per order due to lower AOV, ₹58 rider payouts, and ₹2,300/store-night fixed costs spread over small volumes; Day orders remain solidly profitable."
+Q7,Which city has the most negative contribution margin per night order?,"WITH city_orders AS (
+    SELECT
+        city,
+        COUNT(*) AS night_orders,
+        SUM(net_revenue) AS net_revenue,
+        SUM(rider_cost + packaging_cost) AS variable_cost
+    FROM orders_delivered
+    WHERE since_launch = TRUE AND is_night = TRUE
+    GROUP BY city
+),
+city_fixed AS (
+    SELECT
+        city,
+        SUM(store_night_cost) AS total_store_night_cost
+    FROM store_nights
+    GROUP BY city
+)
+SELECT
+    o.city,
+    o.night_orders,
+    ROUND(o.net_revenue - o.variable_cost - f.total_store_night_cost, 2) AS total_contribution,
+    ROUND((o.net_revenue - o.variable_cost - f.total_store_night_cost) / o.night_orders, 4) AS cm_per_night_order
+FROM city_orders o
+JOIN city_fixed f ON o.city = f.city
+ORDER BY cm_per_night_order ASC;",Hyderabad (₹-54.67 per night order),"Hyderabad suffers the worst night unit economics because its fixed night store cost (4 stores × ₹2,300 × 56 nights) is amortized across fewer orders per store-night."
+Q8,What is the night repeat rate (2+ night orders / 1+ night order customers since launch)?,"WITH cust_night AS (
+    SELECT
+        customer_id,
+        COUNT(*) AS night_order_count
+    FROM orders_delivered
+    WHERE since_launch = TRUE AND is_night = TRUE
+    GROUP BY customer_id
+)
+SELECT
+    COUNT(*) AS total_night_customers,
+    SUM(CASE WHEN night_order_count >= 2 THEN 1 ELSE 0 END) AS repeat_night_customers,
+    ROUND(100.0 * SUM(CASE WHEN night_order_count >= 2 THEN 1 ELSE 0 END) / COUNT(*), 4) AS night_repeat_rate_pct
+FROM cust_night;","85.72% (7,687 of 8,968 customers)","85.72% of night triers return for at least a second night order within 8 weeks, indicating a real repeat habit among a subset of late-night customers."
+Q9,What is the refund rate (refunded GMV as % of GMV) for night and day since launch?,"SELECT
+    day_part,
+    ROUND(SUM(gmv), 2) AS gross_gmv,
+    ROUND(SUM(refund_gmv), 2) AS refunded_gmv,
+    ROUND(100.0 * SUM(refund_gmv) / SUM(gmv), 4) AS refund_rate_pct
+FROM orders_delivered
+WHERE since_launch = TRUE
+GROUP BY day_part
+ORDER BY day_part DESC;",Night: 2.72% | Day: 1.81%,Night refund rate (2.72%) vs Day (1.81%) is computed by linking negative REFUNDED rows back to their original order's day-part and launch window.
+Q10,How many duplicate order rows did you remove?,"SELECT
+    SUM(CASE WHEN is_duplicate_order_id THEN 1 ELSE 0 END) AS duplicates_removed,
+    (SELECT CAST(metric_value AS BIGINT) FROM pipeline_metadata WHERE metric_key = 'raw_exact_duplicates') AS exact_raw_duplicates,
+    SUM(CASE WHEN is_duplicate_order_id AND status = 'DELIVERED' AND NOT is_test THEN 1 ELSE 0 END) AS dup_delivered_non_test,
+    SUM(CASE WHEN is_duplicate_order_id AND status = 'REFUNDED' THEN 1 ELSE 0 END) AS dup_refunded,
+    SUM(CASE WHEN is_duplicate_order_id AND status = 'CANCELLED' THEN 1 ELSE 0 END) AS dup_cancelled,
+    SUM(CASE WHEN is_duplicate_order_id AND is_test THEN 1 ELSE 0 END) AS dup_test
+FROM raw_orders_audit;","3,702 duplicate order_id rows (1,133 exact raw + 2,569 hidden by source/city)","Naive deduplication catches only 1,133 exact rows; normalizing city names and converting UTC→IST before deduplicating on order_id catches all 3,702 duplicate rows (max 2 copies each)."
+Q11,How many raw rows have timestamps stamped in UTC?,"SELECT
+    SUM(CASE WHEN source_system = 'legacy_pos' OR has_utc_z THEN 1 ELSE 0 END) AS utc_raw_rows,
+    SUM(CASE WHEN source_system = 'app' AND NOT has_utc_z THEN 1 ELSE 0 END) AS ist_raw_rows,
+    COUNT(*) AS total_raw_rows
+FROM raw_orders_audit;","102,224 raw rows (100% legacy_pos / ISO 'Z' suffix)","All 102,224 legacy_pos rows carry UTC ISO-8601 timestamps ending in 'Z'; converting to IST (+05:30) correctly assigns thousands of orders across the midnight–04:00 boundary."
+Q12,"Experiment: night orders per assigned user in free_delivery vs control since launch, and % lift?","WITH user_night AS (
+    SELECT
+        customer_id,
+        COUNT(*) AS night_orders
+    FROM orders_delivered
+    WHERE since_launch = TRUE AND is_night = TRUE
+    GROUP BY customer_id
+),
+grp AS (
+    SELECT
+        ea.experiment_group,
+        COUNT(*) AS assigned_users,
+        SUM(COALESCE(un.night_orders, 0)) AS total_night_orders,
+        AVG(COALESCE(un.night_orders, 0.0)) AS night_orders_per_user
+    FROM experiment_assignment ea
+    LEFT JOIN user_night un ON ea.customer_id = un.customer_id
+    GROUP BY ea.experiment_group
+)
+SELECT
+    experiment_group,
+    assigned_users,
+    total_night_orders,
+    ROUND(night_orders_per_user, 6) AS night_orders_per_user
+FROM grp
+ORDER BY experiment_group DESC;",free_delivery: 0.7467 | control: 0.6501 | Lift: +14.86%,Waiving the ₹25 night delivery fee raised night orders per assigned user by +14.86% over 8 weeks — but see Experiment Analysis for novelty decay and negative margin impact.
